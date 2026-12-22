@@ -45,13 +45,14 @@ const regionSelect=(val,id,all=false)=>`<label class="select">${val==-1?ico('glo
 function notice(s){const e=$('#toast');e.textContent=s;e.className='visible';clearTimeout(toastTimer);toastTimer=setTimeout(()=>e.className='',3000)}
 function rank(v,l=lang){return v==null?['자료 없음','データなし','No data'][l]:!v?['10위 밖','圏外','Not top 10'][l]:[v+'위',v+'位','#'+v][l]}
 const btn=(a,c,cl='soft',id='')=>`<button type="button" data-act="${a}" data-id="${id}" class="${cl}">${c}</button>`;
+const credit=(url="https://www.genrank.com/ko-kr/")=>`<a class="link credit" href="${url}" target="_blank" rel="noopener" lang="ko">출처: GenRank.com</a>`;
 function header(){
  const path=location.pathname;
  document.documentElement.lang=languages[lang];
  const list=[['/','compass',L('문화 탐색','見つける','Explore')],['/passport','pass',L('내 여권','パスポート','Passport')],['/mail','mail',L('우편함','ポスト','Mailbox')]];
  $('#nav').innerHTML=list.map(([u,i,t],idx)=>`<a href="${u}" data-go="${u}" ${(path===u||(!idx&&path.startsWith('/discover/')))?'aria-current="page"':''}>${ico(i,20)}${t}${idx===2&&letters.some(x=>x.unread)?'<i class="dot"></i>':''}</a>`).join('');
  $('#langs').innerHTML=`<label class="select">${ico('globe',19)}${language[lang]}${ico('chev',16)}<select id="lang" aria-label="Language">${language.map((n,i)=>`<option value="${i}" ${i===lang?'selected':''}>${n}</option>`).join('')}</select></label>`;
- $('#foot').innerHTML=`<div><b>World Post</b><span>${L('추천 데이터','データ','Data by')} <a class="link" href="https://www.genrank.com/ko-kr/" target="_blank" rel="noopener">GenRank.com</a></span></div><button data-act="about">${ico('info',17)}${L('데이터 기준과 이용 안내','データと使い方','How it works')}</button>`;
+ $('#foot').innerHTML=`<div><b>World Post</b>${credit()}</div><button data-act="about">${ico('info',17)}${L('데이터 기준과 이용 안내','データと使い方','How it works')}</button>`;
 }
 function searchBox(){const hint=L('브랜드나 작품을 검색해 보세요','ブランドや作品を検索','Search brands or titles');return `<form class="searchbox" id="search">${ico('lens',22)}<input id="q" value="${h(query)}" placeholder="${hint}" aria-label="${hint}" autocomplete="off"><button type="button" data-act="clear" id="clear" aria-label="${L('검색 지우기','クリア','Clear')}" ${query?'':'hidden'}>${ico('close',17)}</button><button type="submit">${L('검색','検索','Search')}</button></form>`}
 const headline=()=>L('너희 나라에서도','そっちでも','Is it famous'),emphasis=()=>L('유명해?','有名？','over there?');
@@ -59,12 +60,12 @@ function explore(){
  const icons=['all','cookie','cinema','tech','pen','game'];
  main.innerHTML=`<section class="hero">
  <div class="copy"><h1>${headline()}<br><em>${emphasis()}<svg class="underline" viewBox="0 0 210 16" preserveAspectRatio="none"><path d="M2 11Q84-3 208 9 210 11 205 12 94 7 4 16Z" fill="currentColor"/></svg></em></h1>
- <p>${L('한국·일본·북미의 AI 추천을 비교하고 친구에게 문화 엽서를 보내보세요.','3地域のAIのおすすめを比べて、友達に絵はがきを送ろう。','Compare AI picks across three regions and send a cultural postcard.')}</p>${searchBox()}</div>
+ <p>${L('한국·일본·북미의 AI 추천을 비교하고 친구에게 엽서로 물어보세요.','3地域のAIのおすすめを比べて、友達に絵はがきを送ろう。','Compare AI picks across three regions and send a cultural postcard.')}</p>${searchBox()}</div>
  <div class="art"><svg class="trail" viewBox="0 0 660 334" fill="none" aria-hidden="true"><path d="M-9 101C63 92 98 10 60 35S84 120 175 41M478 291q57 55 135 22t25-64" stroke="#ac8965" stroke-width="2" stroke-linecap="round" stroke-dasharray="5 7"/></svg>
  <img src="/stamps.webp" alt="${L('한국, 일본, 북미를 상징하는 우표','韓国・日本・北米の切手','Korea, Japan and North America stamps')}" fetchpriority="high"></div></section>
  <div class="filters"><div class="cats">${labels().map((n,i)=>`<button class="cat" data-act="filter" data-id="${i}" aria-pressed="${tab===i}">${ico(icons[i],18)}${n}</button>`).join('')}</div>
  <div class="right"><label class="unique"><input type="checkbox" id="unique" ${unique?"checked":""}><span></span>${L("한 지역만 추천","1地域のみ","One region only")}</label><div id="regionCtl">${regionSelect(region,'region',true)}</div></div></div>
- <div id="results"></div>`;
+ <div class="editionbar">${credit()}<div id="editionState" role="status" aria-live="polite"></div></div><div id="results"></div>`;
  results();
 }
 const savetxt=on=>on?L('여권에서 빼기','保存を解除','Remove from passport'):L('여권에 저장','保存する','Save to passport');
@@ -94,9 +95,47 @@ function filterItems(){
 }
 const grid=data=>`<div class="grid">${data.map(card).join('')}</div>`;
 const empty=(ic,title,note,button)=>`<div class="empty">${ico(ic,40)}<h2>${title}</h2><p>${note}</p>${button}</div>`;
+// Match two region-exclusive names within a single question. Never infer a
+// missing answer from the December top ten, or treat it as a zero here.
+function exchangePair(){
+ if(query||unique||network!=='ok'||live.some(r=>r?.stale))return null;
+ for(let t=0;t<topics.length;t++){
+  if(tab&&group[t]!==tab)continue;
+  const hits=[];
+  for(const it of items.filter(x=>x.t===t)){
+   const hit=compare(it);
+   if(!hit?.signals)continue;
+   const r=hit.r,d=hit.signals[r];
+   if(!hits.some(x=>x.r===r))hits.push({it,r,n:d.n,count:d.byId[it.id]})
+  }
+  const a=hits.find(x=>region===-1||region===x.r),b=a&&hits.find(x=>x.r!==a.r);
+  if(b)return [a,b]
+ }
+ return null
+}
+function updateEdition(){
+ const el=$('#editionState');if(!el)return;
+ const retry=()=>btn('retry',ico('refresh',15)+L('다시 시도','再試行','Retry'),'link');
+ let msg;
+ if(network==='wait')msg=L('세 지역의 최신 AI 답변을 확인하고 있어요…','最新の回答を確認中…','Checking recent answers…');
+ else if(network==='slow')msg=L('응답이 늦어져요. 기다리는 동안 12월 순위를 볼 수 있어요.','時間がかかっています。12月の順位を表示中。','This is taking longer. December rankings are available now.');
+ else if(network==='error'||network==='empty'||live?.some(x=>!x?.data||x.stale)){
+  msg=(network==='empty'?L('최신 응답이 비어 있어 12월 순위를 보여 드려요.','回答がありません。12月の順位を表示中。','No answers returned. Showing December rankings.'):L('최신 AI 답변을 불러오지 못해 12월 순위를 보여 드려요.','更新できません。12月の順位を表示中。','Could not refresh AI answers. Showing December rankings.'))+' '+retry()
+ }else{
+  const pair=exchangePair();
+  if(pair){
+   const [a,b]=pair;
+   const show=({it,r,count,n})=>`<button class="pick" data-open="${it.id}">${flag(r)}${country(r)}${L('에서만','のみ',' only')} <strong>${itemName(it)}</strong> <span>${count}/${n}</span></button>`;
+   msg=`<div class="swap-picks"><span>${L('최근 AI 답변','直近のAI回答','Recent AI picks')}</span>${show(a)}${ico('shuffle',17)}${show(b)}${btn('exchange',ico('mail',17)+L('엽서 쓰기','書く','Write'),'postnow',a.it.id+'/'+a.r+'/'+b.r)}</div>`;
+  }else msg=unique?L('세 지역의 최근 AI 언급을 비교했어요.','3地域のAI回答を比較。','Comparing recent AI mentions.'):L('카드에서 12월 순위와 최신 AI 언급을 비교하세요.','カードで12月の順位と最新回答を比較。','Open a card to compare recent mentions and December rankings.')
+ }
+ el.innerHTML=msg
+}
+
 function results(){
+ updateEdition();
  let list=filterItems();
- const tip=unique?'<p class="uniquehint">'+(network==='wait'?L('세 지역의 응답을 확인하고 있어요…','回答を確認中…','Checking recent answers…'):list.some(it=>compare(it)?.signals)?L('한 지역의 AI만 언급했어요. 카드 아래 숫자는 해당 이름이 나온 답변 수 / 유효한 AI 답변 수예요.','1地域でのみ言及。数字は言及数 / 有効回答数です。','Mentioned in one region. Fractions show AI mentions / valid answers.'):L('12월 세 지역 중 한 곳에서만 추천 상위 10위에 오른 항목이에요.','12月、1地域だけでトップ10に入った項目です。','In the December top 10 in exactly one of the three regions.'))+'</p>':'';
+ const tip=unique?'<p class="uniquehint">'+(network==='wait'||network==='slow'?L('세 지역의 응답을 확인하고 있어요…','回答を確認中…','Checking recent answers…'):list.some(it=>compare(it)?.signals)?L('한 지역의 AI만 언급했어요. 카드 아래 숫자는 해당 이름이 나온 답변 수 / 유효한 AI 답변 수예요.','1地域でのみ言及。数字は言及数 / 有効回答数です。','Mentioned in one region. Fractions show AI mentions / valid answers.'):L('12월 세 지역 중 한 곳에서만 추천 상위 10위에 오른 항목이에요.','12月、1地域だけでトップ10に入った項目です。','In the December top 10 in exactly one of the three regions.'))+'</p>':'';
  $('#clear').hidden=!query;
  if(!list.length){$('#results').innerHTML=empty('lens',L('맞는 엽서가 없어요','見つかりませんでした','No matches'),L('다른 지역을 선택하거나 초콜릿, 영화, 소니로 검색해 보세요.','他の地域やキーワードを試してください。','Try a different region or search for chocolate, a film, or Sony.'),btn('reset',L('전체 보기','すべて見る','Show all')));return}
  $('#results').innerHTML=tip+`${query?`<p role="status" class="summary">${L('검색 결과 '+list.length+'개',list.length+' 件',list.length+' matches')}</p>`:''}${grid(list)}<div class="source-note">${L('GenRank.com AI 추천 순위 · 한국 2026.12.20 주간 · 일본 및 북미 2026.12 월간','GenRank.com AI推薦順位 · 韓国 2026.12.20 週 · 日本・北米 2026.12 月間','GenRank.com AI rankings · Korea, week of Dec 20, 2026 · Japan & North America, Dec 2026')}<br>${L('주제별 카드를 열면 더 많은 항목과 최신 AI 응답을 확인할 수 있어요.','カードを開いて、他の項目や直近のAIの回答を確認。','Open a card for more items and the latest AI mentions.')}</div>`;
@@ -153,13 +192,27 @@ function evidence(it){
  }
  return `<h3 class="insight">${story}</h3><div class="statline caption"><span>${L('지역별 출처','出典','Source')}</span><span>${L('12월 추천 순위','12月の順位','Dec. ranking')}</span><span>${L('최근 AI 언급','直近のAI言及','AI mentions')}</span></div>
  ${it.r.map((v,i)=>`<div class="statline">${v==null?`<span>${flag(i)}${country(i)}</span>`:`<a href="${sourceURL(it.t,i)}" target="_blank" rel="noopener">${flag(i)}${country(i)}</a>`}
- <b>${rank(v)}</b>${data[i]?`<span>${data[i].byId[it.id]} / ${data[i].n} <small>${i?new Date(Date.parse(data[i].date)+5*86400000).toISOString().slice(0,7):data[i].date}</small></span>`:`<span>${network==='wait'&&v!==null?'…':'—'}</span>`}</div>`).join('')}
- <p class="meta">${L('GenRank.com 추천 순위 · 한국 2026.12.20 주간, 일본·북미 2026.12 월간. 실제 인지도와 다를 수 있어요.','GenRank.com · 韓国 2026.12.20 週、日本・北米 2026.12 月間。実際の知名度とは異なる場合があります。','GenRank.com · Korea, week of Dec 20, 2026. Japan and North America, Dec 2026. These rankings do not measure public awareness.')}</p>
- ${network==='wait'?`<p class="meta">${L('최근 응답 확인 중…','最新データを確認中…','Checking latest answers…')}</p>`:network==='error'||stale||active.length<it.r.filter(x=>x!==null).length?`<p class="meta">${L('일부 최신 응답을 확인할 수 없어 저장된 자료를 표시해요.','一部更新できないため保存データを表示中。','Some updates are unavailable. Showing saved data.')} ${btn('retry',L('다시 시도','再試行','Retry'),'link')}</p>`:''}`;
+ <b>${rank(v)}</b>${data[i]?`<span>${data[i].byId[it.id]} / ${data[i].n} <small>${i?new Date(Date.parse(data[i].date)+5*86400000).toISOString().slice(0,7):data[i].date}</small></span>`:`<span>${(network==='wait'||network==='slow')&&v!==null?'…':'—'}</span>`}</div>`).join('')}
+ <p class="meta">${credit()} · ${L('한국 2026.12.20 주간, 일본·북미 2026.12 월간. 실제 인지도와 다를 수 있어요.','韓国 2026.12.20 週、日本・北米 2026.12 月間。実際の知名度とは異なる場合があります。','Korea, week of Dec 20, 2026. Japan and North America, Dec 2026. These rankings do not measure public awareness.')}</p>
+ ${network==='wait'||network==='slow'?`<p class="meta">${network==='slow'?L('응답이 늦어지고 있어요. 먼저 12월 순위를 확인하세요.','応答を待っています。','Still waiting for recent results.'):L('최근 응답 확인 중…','最新データを確認中…','Checking latest answers…')}</p>`:network==='error'||stale||active.length<it.r.filter(x=>x!==null).length?`<p class="meta">${L('일부 최신 응답을 확인할 수 없어 저장된 자료를 표시해요.','一部更新できないため保存データを表示中。','Some updates are unavailable. Showing saved data.')} ${btn('retry',L('다시 시도','再試行','Retry'),'link')}</p>`:''}`;
 }
+let checking=false;
 async function loadLive(){
- const pane=()=>{if($('#evidence')&&shown)$('#evidence').innerHTML=evidence(shown)};
- network='wait';pane();try{live=(await request('/api/edition')).regions;network=live?.some(q=>q.data)?'ok':'error'}catch{network='error'}pane();if(unique&&$('#results'))results()
+ if(checking)return;
+ checking=true;
+ const refresh=()=>{
+  if($('#evidence')&&shown)$('#evidence').innerHTML=evidence(shown);
+  if($('#results')){if(unique)results();else updateEdition()}
+ };
+ network='wait';refresh();
+ const timer=setTimeout(()=>{network='slow';refresh()},1800);
+ try{
+  const answer=await request('/api/edition');
+  if(!Array.isArray(answer.regions)||answer.regions.length!==3)throw Error('Invalid edition');
+  live=answer.regions;
+  network=live.some(q=>q?.data&&Object.keys(q.data).length)?'ok':'empty'
+ }catch{network='error';live=null}
+ finally{clearTimeout(timer);checking=false;refresh()}
 }
 function about(){
  let text=L([
@@ -194,7 +247,7 @@ function save(id){
 
 
 async function request(path,body,method=body?'POST':'GET'){
- const r=await fetch(path,{method,body:body&&JSON.stringify(body),headers:body?{'Content-Type':'application/json'}:{},signal:AbortSignal.timeout(12000)});
+ const r=await fetch(path,{method,cache:path==='/api/edition'?'no-store':'default',body:body&&JSON.stringify(body),headers:body?{'Content-Type':'application/json'}:{},signal:AbortSignal.timeout(12000)});
  if(!r.ok){let e=Error('Post');e.code=r.status;throw e}
  return r.json()
 }
@@ -213,7 +266,7 @@ function sentence(b,l){
 function artPost(b,l=lang){
  const it=lookup(b.item);
  return `<div class="post"><div class="postart"><img src="/topic-${it.t}.webp" alt=""><strong>${it.n[l]}</strong></div>
- <div class="paper">${route(b,l)}<p lang="${languages[l]}">${h(sentence(b,l))}</p>${b.note?`<blockquote>${h(b.note)}</blockquote>`:''}<small>GenRank.com · ${b.from===0?'2026.12.20':'2026.12'} &nbsp; / &nbsp; WORLD POST</small></div></div>`
+ <div class="paper">${route(b,l)}<p lang="${languages[l]}">${h(sentence(b,l))}</p>${b.note?`<blockquote>${h(b.note)}</blockquote>`:''}<small>${credit(it.r[b.from]===null?undefined:sourceURL(it.t,b.from))} · ${b.from===0?'2026.12.20':'2026.12'} &nbsp; / &nbsp; WORLD POST</small></div></div>`
 }
 function write(id){
  const it=lookup(id);shown=it;
@@ -349,6 +402,13 @@ document.addEventListener('click',e=>{
  case 'back':openItem(shown.id,false);break;
  case 'about':about();break;
  case 'retry':loadLive();break;
+ case 'exchange':{
+  const [item,from,to]=id.split('/');
+  shown=lookup(item);
+  if(!shown)return;
+  draft={item,from:+from,to:+to,lang:+to,note:''};
+  composer();break
+ }
  case 'write':write(id);break;
  case 'swap':[draft.from,draft.to]=[draft.to,draft.from];draft.lang=draft.to;composer();break;
  case 'cardlang':draft.lang=Number(id);composer();break;
