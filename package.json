@@ -1,0 +1,11 @@
+{
+  "name": "world-post",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test scripts/check.test.mjs",
+    "dev": "node scripts/dev.mjs",
+    "build": "bash scripts/build.sh",
+    "validate": "node scripts/validate-artifact.mjs"
+  }
+}

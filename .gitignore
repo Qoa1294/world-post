@@ -1,0 +1,8 @@
+dist/
+site.tar.gz
+
+node_modules/
+.dev.vars
+.env*
+.local/
+worker/index.js
